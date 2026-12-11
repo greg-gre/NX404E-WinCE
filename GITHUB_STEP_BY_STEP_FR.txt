@@ -1,0 +1,26 @@
+GITHUB - MARCHE A SUIVRE
+========================
+
+1. Connecte-toi a github.com.
+2. New repository.
+3. Nom conseille : NX404E-WinCE
+4. Public.
+5. Create repository.
+6. Sur la page du depot : Add file > Upload files.
+7. Dezippe NX404E-WinCE-GitHub-v0.1.zip sur ton PC.
+8. Ouvre le dossier NX404E-WinCE extrait.
+9. Glisse TOUT son contenu dans la zone Upload files, y compris le dossier .github.
+10. Commit changes.
+11. Onglet Actions.
+12. Workflow 'Build WinCE ARM'.
+13. Si GitHub demande d'activer les workflows, accepte.
+14. Clique Run workflow > Run workflow.
+15. Ouvre le run termine.
+16. En bas de la page, telecharge l'artifact 'NX404E-navigation-WinCE-ARM'.
+17. Dans l'artifact, tu dois trouver navigation.exe et SHA256SUMS.txt.
+18. NE VA PAS ENCORE A LA VOITURE. Renvoie navigation.exe dans Copilot pour verification PE/ARM avant copie sur la SD.
+
+Si la compilation echoue :
+- ouvre le run rouge,
+- ouvre l'etape en erreur,
+- copie le log complet dans Copilot.
