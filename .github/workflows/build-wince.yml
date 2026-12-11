@@ -5,7 +5,6 @@ on:
     paths:
       - 'src/**'
       - '.github/workflows/build-wince.yml'
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -15,18 +14,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Show toolchain
-        run: |
-          arm-mingw32ce-g++ --version
-          arm-mingw32ce-g++ -dumpmachine
+        run: arm-mingw32ce-g++ --version
       - name: Build navigation.exe
         run: |
           mkdir -p out
-          arm-mingw32ce-g++ -O2 -Wall -D_WIN32_WCE=0x600 -DUNDER_CE -DUNICODE -D_UNICODE \
-            -o out/navigation.exe src/main.cpp -lcoredll
+          arm-mingw32ce-g++ -O2 -Wall -D_WIN32_WCE=0x600 -DUNDER_CE -DUNICODE -D_UNICODE -o out/navigation.exe src/main.cpp -lcoredll -lwinmm
           file out/navigation.exe || true
           sha256sum out/navigation.exe | tee out/SHA256SUMS.txt
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NX404E-navigation-WinCE-ARM
+          name: NX404E-Diagnostic-v0.2-WinCE-ARM
           path: out/
