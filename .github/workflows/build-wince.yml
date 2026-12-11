@@ -22,7 +22,7 @@ jobs:
         run: |
           mkdir -p out
           arm-mingw32ce-g++ -O2 -Wall -D_WIN32_WCE=0x600 -DUNDER_CE -DUNICODE -D_UNICODE \
-            -mwindows -o out/navigation.exe src/main.cpp -lcoredll
+            -o out/navigation.exe src/main.cpp -lcoredll
           file out/navigation.exe || true
           sha256sum out/navigation.exe | tee out/SHA256SUMS.txt
       - name: Upload artifact
