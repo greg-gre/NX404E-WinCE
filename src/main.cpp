@@ -1,5 +1,9 @@
+#ifndef UNICODE
 #define UNICODE
+#endif
+#ifndef _UNICODE
 #define _UNICODE
+#endif
 #include <windows.h>
 #include <mmsystem.h>
 #include <stdio.h>
@@ -14,13 +18,20 @@ static HWND window=0;
 static bool busy=false;
 static unsigned long copies=0, errors=0, bytesCopied=0;
 static int exitTaps=0;
+static DWORD backupConfirmTick=0;
+static unsigned long lastUsbPoll=0;
+static bool sdReady=false;
 static const int MAX_DEPTH=16;
 static const unsigned long MAX_FILES=6000;
 static const unsigned long MAX_BYTES=300UL*1024UL*1024UL;
 
 static void writeLog(const wchar_t* fmt, ...) {
  wchar_t msg[1024]; va_list ap; va_start(ap,fmt); _vsnwprintf(msg,1023,fmt,ap); va_end(ap); msg[1023]=0;
- if(logf){fwprintf(logf,L"%s\r\n",msg); fflush(logf);}
+ if(logf){
+  char ascii[2048];int j=0;
+  for(int i=0;msg[i] && j<2045;i++){wchar_t c=msg[i];ascii[j++]=(c>=32 && c<127)?(char)c:'?';}
+  ascii[j]=0;fprintf(logf,"%s\r\n",ascii);fflush(logf);
+ }
 }
 static bool dirExists(const wchar_t* p){DWORD a=GetFileAttributes(p); return a!=0xFFFFFFFF && (a&FILE_ATTRIBUTE_DIRECTORY)!=0;}
 static bool ensureDir(const wchar_t* p){return dirExists(p)||CreateDirectory(p,NULL)!=0;}
@@ -45,13 +56,13 @@ static void registryTree(HKEY root,const wchar_t* keyName,int depth){
  if(depth>4)return;
  HKEY h; if(RegOpenKeyEx(root,keyName,0,KEY_READ,&h)!=ERROR_SUCCESS)return;
  DWORD i=0; wchar_t name[128];DWORD len=128;DWORD type;BYTE data[512];DWORD size;
- while(RegEnumValue(h,i++,name,&len,NULL,&type,data,&(size=sizeof(data)))==ERROR_SUCCESS){
+ while(i<128 && RegEnumValue(h,i++,name,&len,NULL,&type,data,&(size=sizeof(data)))==ERROR_SUCCESS){
   if(type==REG_SZ || type==REG_EXPAND_SZ){((wchar_t*)data)[255]=0;writeLog(L"REG %s\\%s = %s",keyName,name,(wchar_t*)data);}
   else writeLog(L"REG %s\\%s type=%lu bytes=%lu",keyName,name,type,size);
   len=128;
  }
  i=0;len=128;
- while(RegEnumKeyEx(h,i++,name,&len,NULL,NULL,NULL,NULL)==ERROR_SUCCESS){
+ while(i<128 && RegEnumKeyEx(h,i++,name,&len,NULL,NULL,NULL,NULL)==ERROR_SUCCESS){
   wchar_t sub[256];_snwprintf(sub,255,L"%s\\%s",keyName,name);sub[255]=0;
   registryTree(root,sub,depth+1);len=128;
  }
@@ -108,8 +119,16 @@ static void copyTree(const wchar_t* source,const wchar_t* dest,int depth){
   if(copies>=MAX_FILES||bytesCopied>=MAX_BYTES)break;
  }while(FindNextFile(find,&fd));FindClose(find);
 }
+static bool enoughSpace(){
+ ULARGE_INTEGER freeBytes,totalBytes,totalFree;
+ if(!GetDiskFreeSpaceEx(sd,&freeBytes,&totalBytes,&totalFree)){
+  writeLog(L"BACKUP DISK FREE UNKNOWN error=%lu",GetLastError());return false;
+ }
+ writeLog(L"BACKUP DISK FREE low=%lu high=%lu",freeBytes.LowPart,freeBytes.HighPart);
+ return freeBytes.HighPart>0 || freeBytes.LowPart>100UL*1024UL*1024UL;
+}
 static void backup(){
- if(!sd[0]){setStatus(L"SD non accessible: backup interdit");return;}
+ if(!sd[0] || !enoughSpace()){setStatus(L"Backup refuse: SD absente ou espace <100Mo");return;}
  busy=true;setStatus(L"Backup APP en cours...");
  wchar_t dst[MAX_PATH];_snwprintf(dst,MAX_PATH-1,L"%s\\BACKUP",outdir);dst[MAX_PATH-1]=0;ensureDir(dst);
  wchar_t app[MAX_PATH];_snwprintf(app,MAX_PATH-1,L"%s\\Application",dst);app[MAX_PATH-1]=0;
@@ -133,33 +152,67 @@ static void videoProbe(){
  writeLog(L"VIDEO DECODE TEST NOT IMPLEMENTED; no FPS/H264 result available");
  setStatus(L"Video: inventaire seulement, pas de decodage");
 }
+static void usbSnapshot(){
+ writeLog(L"USB SNAPSHOT tick=%lu",GetTickCount());
+ registryTree(HKEY_LOCAL_MACHINE,L"Drivers\\Active",0);
+ registryTree(HKEY_LOCAL_MACHINE,L"Drivers\\USB",0);
+ writeLog(L"USB NOTE: registry inventory only. VID/PID, AOAP and Android Auto handshake NOT tested.");
+}
+static void dumpKnownFiles(){
+ const wchar_t* paths[]={L"\\NandFlash\\Application\\Bin\\Main.exe",L"\\NandFlash\\Application\\Bin\\MainMenu.exe",L"\\NandFlash\\Application\\USB\\USB.exe",L"\\NandFlash\\Application\\Profile\\SP_SysSettings.ini"};
+ for(int i=0;i<4;i++){
+  WIN32_FIND_DATA f;HANDLE h=FindFirstFile(paths[i],&f);
+  if(h!=INVALID_HANDLE_VALUE){writeLog(L"APP FILE %s bytes=%lu",paths[i],f.nFileSizeLow);FindClose(h);}
+  else writeLog(L"APP FILE MISSING %s error=%lu",paths[i],GetLastError());
+ }
+}
+static void fullAuto(){
+ if(!sdReady){setStatus(L"SD non accessible: tests refuses");return;}
+ setStatus(L"Tests automatiques en cours...");
+ systemReport();dumpKnownFiles();usbSnapshot();videoProbe();audioProbe();
+ writeLog(L"H264 FPS: NOT TESTED");
+ writeLog(L"AOAP HANDSHAKE: NOT TESTED");
+ writeLog(L"MIC RECORDING: NOT TESTED");
+ writeLog(L"RAW OS DUMP: NOT TESTED");
+ setStatus(L"Auto termine. Backup: touche en haut a droite");
+}
+static void launchIgo(){
+ wchar_t p[MAX_PATH];_snwprintf(p,MAX_PATH-1,L"%s\\navigation\\navigation_IGO.exe",sd);p[MAX_PATH-1]=0;
+ if(GetFileAttributes(p)==0xFFFFFFFF){writeLog(L"IGO NOT FOUND %s",p);setStatus(L"iGO absent (navigation_IGO.exe)");return;}
+ STARTUPINFO st;PROCESS_INFORMATION pi;ZeroMemory(&st,sizeof(st));st.cb=sizeof(st);ZeroMemory(&pi,sizeof(pi));
+ if(CreateProcess(p,NULL,NULL,NULL,FALSE,0,NULL,NULL,&st,&pi)){
+  writeLog(L"IGO STARTED %s",p);CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+  setStatus(L"iGO lance");
+ }else{writeLog(L"IGO FAILED %lu",GetLastError());setStatus(L"Erreur lancement iGO");}
+}
 static LRESULT CALLBACK wnd(HWND h,UINT msg,WPARAM w,LPARAM l){
  switch(msg){
  case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);RECT r;GetClientRect(h,&r);HBRUSH b=CreateSolidBrush(RGB(14,25,33));FillRect(dc,&r,b);DeleteObject(b);
   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(240,245,250));
-  wchar_t text[1000];_snwprintf(text,999,L"NX404E DIAGNOSTIC v0.2\r\n%s\r\n\r\nTOUCH: appuyer partout pour journaliser\r\n\r\nZONE HAUTE GAUCHE : SYSTEME / USB\r\nZONE HAUTE DROITE : BACKUP APP\r\nZONE BAS GAUCHE : VIDEO / AUDIO / MIC\r\nZONE BAS DROITE : 5 appuis pour QUITTER\r\n\r\nResultats : NX404E_TEST\\REPORT.txt",status);text[999]=0;
+  wchar_t text[1000];_snwprintf(text,999,L"NX404E DIAGNOSTIC v1.1\r\n%s\r\n\r\nTOUCH: appuyer partout pour journaliser\r\n\r\nHAUT GAUCHE : AUTO SYSTEME / USB / VIDEO / AUDIO\r\nHAUT DROITE : BACKUP APP (2 appuis)\r\nBAS GAUCHE : iGO original\r\nBAS DROITE : 5 appuis pour QUITTER\r\n\r\nResultats : NX404E_TEST\\REPORT.txt",status);text[999]=0;
   DrawText(dc,text,-1,&r,DT_CENTER|DT_VCENTER|DT_WORDBREAK);EndPaint(h,&ps);return 0;}
  case WM_LBUTTONDOWN:{int x=LOWORD(l),y=HIWORD(l);RECT r;GetClientRect(h,&r);
   writeLog(L"TOUCH DOWN x=%d y=%d tick=%lu",x,y,GetTickCount());
   if(busy)return 0;
   if(x>r.right*3/4&&y>r.bottom*3/4){if(++exitTaps>=5)PostMessage(h,WM_CLOSE,0,0);return 0;}
   exitTaps=0;
-  if(y<r.bottom/2){if(x<r.right/2){systemReport();setStatus(L"Systeme et USB: rapport actualise");}else backup();}
-  else if(x<r.right/2){videoProbe();audioProbe();}
+  if(y<r.bottom/2){if(x<r.right/2){fullAuto();}else {DWORD now=GetTickCount();if(backupConfirmTick && now-backupConfirmTick<5000){backupConfirmTick=0;backup();}else{backupConfirmTick=now;setStatus(L"BACKUP: toucher encore haut droite sous 5 sec");}}}
+  else if(x<r.right/2){launchIgo();}
   return 0;}
  case WM_LBUTTONUP:writeLog(L"TOUCH UP x=%d y=%d",LOWORD(l),HIWORD(l));return 0;
- case WM_DEVICECHANGE:writeLog(L"USB DEVICECHANGE code=%lu tick=%lu",(DWORD)w,GetTickCount());systemReport();return 0;
+ case WM_DEVICECHANGE:writeLog(L"USB DEVICECHANGE code=%lu tick=%lu",(DWORD)w,GetTickCount());usbSnapshot();return 0;
+ case WM_TIMER: if(GetTickCount()-lastUsbPoll>=10000){lastUsbPoll=GetTickCount();usbSnapshot();}return 0;
  case WM_CLOSE:if(!busy)DestroyWindow(h);return 0;
  case WM_DESTROY:writeLog(L"EXIT CLEAN");if(logf){fclose(logf);logf=0;}PostQuitMessage(0);return 0;
  }
  return DefWindowProc(h,msg,w,l);
 }
 int WINAPI WinMain(HINSTANCE hi,HINSTANCE,LPWSTR,int){
- bool hasSD=initSD();if(hasSD){writeLog(L"==== NX404E DIAG V0.2 SESSION ====");systemReport();}
+ bool hasSD=initSD();sdReady=hasSD;if(hasSD){writeLog(L"==== NX404E DIAG V1.1 SESSION ====");systemReport();}
  WNDCLASS c;ZeroMemory(&c,sizeof(c));c.hInstance=hi;c.lpfnWndProc=wnd;c.lpszClassName=L"NX404E_DIAG_V02";RegisterClass(&c);
  window=CreateWindow(L"NX404E_DIAG_V02",L"NX404E DIAG",WS_POPUP|WS_VISIBLE,0,0,GetSystemMetrics(SM_CXSCREEN),GetSystemMetrics(SM_CYSCREEN),NULL,NULL,hi,NULL);
  if(!window)return 2;
  if(!hasSD)setStatus(L"ERREUR: aucune carte SD accessible en ecriture");
- ShowWindow(window,SW_SHOW);UpdateWindow(window);
+ ShowWindow(window,SW_SHOW);UpdateWindow(window);SetTimer(window,1,10000,NULL);
  MSG m;while(GetMessage(&m,NULL,0,0)){TranslateMessage(&m);DispatchMessage(&m);}return 0;
 }
