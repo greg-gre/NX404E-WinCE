@@ -42,7 +42,7 @@ jobs:
             find upstream/wince_client -type f \( -iname '*.exe' -o -iname '*.dll' \) -print | while IFS= read -r f; do
               echo "=== $f ==="
               file "$f" || true
-              arm-mingw32ce-objdump -p "$f" 2>/dev/null | grep -E 'Magic|Subsystem|DLL Name|AddressOfEntryPoint' || true
+              arm-mingw32ce-objdump -f -p "$f" 2>/dev/null | grep -E 'Magic|Subsystem|DLL Name|AddressOfEntryPoint' || true
             done
             echo
             echo 'Source licence:'
