@@ -10,15 +10,20 @@ jobs:
     steps:
       - name: Checkout NX404E repository
         uses: actions/checkout@v4
-      - name: Fetch upstream ZCarlink source
-        shell: bash
-        run: |
-          set -euo pipefail
-          git clone --depth 1 https://github.com/EVOL-Z/ZCarlink.git upstream
-          git -C upstream rev-parse HEAD | tee ZCARLINK_UPSTREAM_COMMIT.txt
-          test -f upstream/wince_client/Makefile.cegcc
-          test -f upstream/LICENSE
-          cp upstream/LICENSE ZCARLINK_LICENSE.txt
+     - name: Fetch upstream ZCarlink source
+  uses: actions/checkout@v4
+  with:
+    repository: EVOL-Z/ZCarlink
+    path: upstream
+
+- name: Verify ZCarlink sources
+  shell: bash
+  run: |
+    set -euo pipefail
+    test -f upstream/wince_client/Makefile.cegcc
+    test -f upstream/LICENSE
+    cp upstream/LICENSE ZCARLINK_LICENSE.txt
+    echo "EVOL-Z/ZCarlink - main" > ZCARLINK_UPSTREAM_COMMIT.txt
       - name: Compile original WinCE client and USB driver
         shell: bash
         run: |
