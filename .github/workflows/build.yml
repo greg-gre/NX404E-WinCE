@@ -1,0 +1,23 @@
+name: Build NX404E USB OMX Discovery
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - '.github/workflows/build.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: paliantech/cegcc:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: |
+          mkdir -p out
+          arm-mingw32ce-g++ -O2 -Wall -D_WIN32_WCE=0x600 -DUNDER_CE -DUNICODE -D_UNICODE -o out/navigation.exe src/main.cpp -lcoredll
+          sha256sum out/navigation.exe > out/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NX404E-USB-OMX-discovery
+          path: out/
