@@ -62,17 +62,31 @@ jobs:
           arm-mingw32ce-g++ -dumpmachine
 
       - name: Build ZCarlink WinCE
-        shell: bash
-        run: |
-          set -e
+  shell: bash
+  run: |
+    set -e
 
-          echo "=== START BUILD ==="
+    echo "=== PREPARE MAKEFILE ==="
 
-          cd upstream/wince_client
+    cd upstream/wince_client
 
-          make -f Makefile.cegcc
+    # Remove unsupported CeGCC option
+    sed -i 's/-mwindows//g' Makefile.cegcc
 
-          echo "=== BUILD FINISHED ==="
+    echo "=== VERIFY MAKEFILE ==="
+
+    if grep -n -- '-mwindows' Makefile.cegcc; then
+      echo "ERROR: unsupported option remains"
+      exit 1
+    fi
+
+    echo "=== START BUILD ==="
+
+    make -f Makefile.cegcc
+
+    echo "=== BUILD FINISHED ==="
+
+    find . -type f \( -name "*.exe" -o -name "*.dll" \)
 
       - name: Collect compiled files
         shell: bash
