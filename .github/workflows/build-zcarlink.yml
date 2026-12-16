@@ -6,123 +6,47 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     container:
       image: paliantech/cegcc:latest
-
     steps:
-
-      - name: Checkout NX404E repository
-        uses: actions/checkout@v4
-        with:
-          path: nx404e
-
-      - name: Download ZCarlink source
+      - name: Checkout ZCarlink sources
         uses: actions/checkout@v4
         with:
           repository: EVOL-Z/ZCarlink
           path: upstream
 
-      - name: Verify source files
+      - name: Verify compiler and sources
         shell: bash
         run: |
-          set -e
-
-          echo "=== ZCARLINK SOURCE ==="
-
-          ls -la upstream
-
-          echo "=== WINCE FILES ==="
-
-          find upstream -maxdepth 4 -type f | sort
-
-          echo "=== MAKEFILES ==="
-
-          find upstream -iname "*makefile*" -type f
-
-          echo "=== LICENSE ==="
-
-          find upstream -iname "LICENSE*" -type f
-
-      - name: Check compiler
-        shell: bash
-        run: |
-          set -e
-
-          echo "=== GCC ==="
-
+          set -eu
           arm-mingw32ce-gcc --version
-
-          echo "=== G++ ==="
-
-          arm-mingw32ce-g++ --version
-
-          echo "=== TARGET ==="
-
-          arm-mingw32ce-g++ -dumpmachine
+          test -f upstream/wince_client/Makefile.cegcc
+          ls -la upstream/wince_client
 
       - name: Build ZCarlink WinCE
-  shell: bash
-  run: |
-    set -e
-
-    echo "=== PREPARE MAKEFILE ==="
-
-    cd upstream/wince_client
-
-    # Remove unsupported CeGCC option
-    sed -i 's/-mwindows//g' Makefile.cegcc
-
-    echo "=== VERIFY MAKEFILE ==="
-
-    if grep -n -- '-mwindows' Makefile.cegcc; then
-      echo "ERROR: unsupported option remains"
-      exit 1
-    fi
-
-    echo "=== START BUILD ==="
-
-    make -f Makefile.cegcc
-
-    echo "=== BUILD FINISHED ==="
-
-    find . -type f \( -name "*.exe" -o -name "*.dll" \)
-
-      - name: Collect compiled files
         shell: bash
         run: |
-          set -e
+          set -eu
+          cd upstream/wince_client
+          sed -i 's/-mwindows//g' Makefile.cegcc
+          echo '=== Build flags checked ==='
+          if grep -n -- '-mwindows' Makefile.cegcc; then
+            echo 'Unsupported flag remains'
+            exit 1
+          fi
+          echo '=== Compiling ==='
+          make -f Makefile.cegcc
 
+      - name: Collect binaries
+        shell: bash
+        run: |
+          set -eu
           mkdir -p output
-
-          echo "=== SEARCH BINARIES ==="
-
-          find upstream -type f \
-            \( -iname "*.exe" -o -iname "*.dll" \) \
-            -print
-
-          echo "=== COPY BINARIES ==="
-
-          find upstream -type f \
-            \( -iname "*.exe" -o -iname "*.dll" \) \
-            -exec cp -v {} output/ \;
-
-          echo "=== VERIFY OUTPUT ==="
-
-          ls -lah output
-
+          find upstream/wince_client -type f \( -iname '*.exe' -o -iname '*.dll' \) -exec cp -v '{}' output/ \;
           test -n "$(find output -type f -print -quit)"
-
-      - name: Generate checksums
-        shell: bash
-        run: |
-          set -e
-
           cd output
-
-          sha256sum * > SHA256SUMS.txt
-
-          cat SHA256SUMS.txt
+          sha256sum *.exe *.dll > SHA256SUMS.txt
+          ls -lah
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
