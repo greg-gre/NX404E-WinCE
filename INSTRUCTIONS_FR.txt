@@ -1,0 +1,36 @@
+NX404E / ZCARLINK - COMPILATION ET PACKAGE SD EXPERIMENTAL
+========================================================
+
+ETAT: Ce ZIP contient le workflow GitHub, PAS un client ZCarlink compile.
+La compilation sera executee par GitHub Actions avec CeGCC.
+Le code upstream est telecharge depuis https://github.com/EVOL-Z/ZCarlink
+La licence upstream est incluse dans l'artefact genere.
+
+GITHUB
+1. Dans le depot NX404E-WinCE, creer le fichier:
+   .github/workflows/build-zcarlink.yml
+   Copier le contenu du fichier fourni et Commit changes.
+2. A la racine du depot, ajouter INSTRUCTIONS_FR.txt (ce fichier).
+3. Onglet Actions > Build ZCarlink WinCE ARM - NX404E > Run workflow.
+4. Si rouge: envoyer le log d'erreur; ne pas improviser de correctif.
+5. Si vert: telecharger l'artefact NX404E-ZCarlink-WinCE-ARM.
+6. Envoyer SHA256SUMS.txt et UPSTREAM_COMMIT.txt pour controle.
+
+CARTE SD: NE PAS INSTALLER DIRECTEMENT L'ARTEFACT SANS CONTROLE.
+Le paquet contient un dossier SD_STAGING/navigation, et non une image de mise a jour.
+Sauvegarder integralement la SD iGO, ne pas remplacer le dossier navigation entier.
+Conserver les fichiers iGO et le navigation.exe original.
+
+ATTENTION PILOTE USB
+adb_driver.dll peut necessiter une association au pilote USBD / registre Windows CE.
+Ce workflow NE modifie PAS le registre, ne charge PAS le pilote dans l'OS et
+ne garantit donc PAS la connexion USB ADB du NX404E.
+Ne pas modifier le registre ou flasher le Clarion sans methode de restauration.
+
+TELEPHONE
+ZCarlink requiert aussi l'application Android du projet (APK), et l'autorisation
+du debogage USB. L'APK n'est PAS construit dans ce workflow et doit etre traite
+separement. Ne pas utiliser l'appareil pendant la conduite.
+
+VERDICT: source + compilation distante + package de staging; fonctionnement
+sur NX404E non valide. Aucune promesse de projection fonctionnelle a ce stade.
