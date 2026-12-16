@@ -1,0 +1,63 @@
+name: Build ZCarlink WinCE ARM - NX404E
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: paliantech/cegcc:latest
+    steps:
+      - name: Checkout NX404E repository
+        uses: actions/checkout@v4
+      - name: Fetch upstream ZCarlink source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/EVOL-Z/ZCarlink.git upstream
+          git -C upstream rev-parse HEAD | tee ZCARLINK_UPSTREAM_COMMIT.txt
+          test -f upstream/wince_client/Makefile.cegcc
+          test -f upstream/LICENSE
+          cp upstream/LICENSE ZCARLINK_LICENSE.txt
+      - name: Compile original WinCE client and USB driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          arm-mingw32ce-gcc --version
+          cd upstream/wince_client
+          make -f Makefile.cegcc all
+          find build -maxdepth 2 -type f -print
+      - name: Build reversible SD staging package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out/SD_STAGING/navigation
+          cp upstream/wince_client/build/ZCarlink_USB.exe out/SD_STAGING/navigation/ZCarlink_USB.exe
+          cp upstream/wince_client/build/ZCarlink_Check.exe out/SD_STAGING/navigation/ZCarlink_Check.exe
+          cp upstream/wince_client/build/adb_driver.dll out/SD_STAGING/navigation/adb_driver.dll
+          cp upstream/LICENSE out/SD_STAGING/ZCARLINK_LICENSE.txt
+          cp ZCARLINK_UPSTREAM_COMMIT.txt out/UPSTREAM_COMMIT.txt
+          if [ -f upstream/config/zcarlink.ini ]; then cp upstream/config/zcarlink.ini out/SD_STAGING/navigation/zcarlink.ini; fi
+          # No changes to the installed Clarion firmware or registry.
+          # navigation.exe is staged ONLY after the required files exist.
+          cp out/SD_STAGING/navigation/ZCarlink_USB.exe out/SD_STAGING/navigation/navigation.exe
+          python3 - <<'PY'
+          import struct, pathlib, hashlib
+          for name in ['navigation.exe','ZCarlink_Check.exe','adb_driver.dll']:
+              p=pathlib.Path('out/SD_STAGING/navigation')/name
+              b=p.read_bytes()
+              if b[:2]!=b'MZ': raise SystemExit(f'{name}: not PE/MZ')
+              off=struct.unpack_from('<I',b,0x3c)[0]
+              if b[off:off+4]!=b'PE\0\0': raise SystemExit(f'{name}: no PE signature')
+              machine=struct.unpack_from('<H',b,off+4)[0]
+              if machine not in (0x1c0,0x1c2,0x1c4):raise SystemExit(f'{name}: wrong CPU {machine:04x}')
+              print(name,'ARM',hex(machine),'bytes',len(b),'SHA256',hashlib.sha256(b).hexdigest())
+          PY
+          find out/SD_STAGING -type f -print0 | sort -z | xargs -0 sha256sum > out/SHA256SUMS.txt
+          cp INSTRUCTIONS_FR.txt out/INSTRUCTIONS_FR.txt
+          (cd out && zip -qr NX404E_ZCARLINK_SD_STAGING.zip SD_STAGING INSTRUCTIONS_FR.txt)
+      - name: Upload build and SD package
+        uses: actions/upload-artifact@v4
+        with:
+          name: NX404E-ZCarlink-WinCE-ARM
+          path: out/
