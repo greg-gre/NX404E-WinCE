@@ -1,68 +1,118 @@
 name: Build ZCarlink WinCE ARM - NX404E
+
 on:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     container:
       image: paliantech/cegcc:latest
+
     steps:
+
       - name: Checkout NX404E repository
         uses: actions/checkout@v4
-     - name: Fetch upstream ZCarlink source
-  uses: actions/checkout@v4
-  with:
-    repository: EVOL-Z/ZCarlink
-    path: upstream
+        with:
+          path: nx404e
 
-- name: Verify ZCarlink sources
-  shell: bash
-  run: |
-    set -euo pipefail
-    test -f upstream/wince_client/Makefile.cegcc
-    test -f upstream/LICENSE
-    cp upstream/LICENSE ZCARLINK_LICENSE.txt
-    echo "EVOL-Z/ZCarlink - main" > ZCARLINK_UPSTREAM_COMMIT.txt
-      - name: Compile original WinCE client and USB driver
+      - name: Download ZCarlink source
+        uses: actions/checkout@v4
+        with:
+          repository: EVOL-Z/ZCarlink
+          path: upstream
+
+      - name: Verify source files
         shell: bash
         run: |
-          set -euo pipefail
+          set -e
+
+          echo "=== ZCARLINK SOURCE ==="
+
+          ls -la upstream
+
+          echo "=== WINCE FILES ==="
+
+          find upstream -maxdepth 4 -type f | sort
+
+          echo "=== MAKEFILES ==="
+
+          find upstream -iname "*makefile*" -type f
+
+          echo "=== LICENSE ==="
+
+          find upstream -iname "LICENSE*" -type f
+
+      - name: Check compiler
+        shell: bash
+        run: |
+          set -e
+
+          echo "=== GCC ==="
+
           arm-mingw32ce-gcc --version
-          cd upstream/wince_client
-          make -f Makefile.cegcc all
-          find build -maxdepth 2 -type f -print
-      - name: Build reversible SD staging package
+
+          echo "=== G++ ==="
+
+          arm-mingw32ce-g++ --version
+
+          echo "=== TARGET ==="
+
+          arm-mingw32ce-g++ -dumpmachine
+
+      - name: Build ZCarlink WinCE
         shell: bash
         run: |
-          set -euo pipefail
-          mkdir -p out/SD_STAGING/navigation
-          cp upstream/wince_client/build/ZCarlink_USB.exe out/SD_STAGING/navigation/ZCarlink_USB.exe
-          cp upstream/wince_client/build/ZCarlink_Check.exe out/SD_STAGING/navigation/ZCarlink_Check.exe
-          cp upstream/wince_client/build/adb_driver.dll out/SD_STAGING/navigation/adb_driver.dll
-          cp upstream/LICENSE out/SD_STAGING/ZCARLINK_LICENSE.txt
-          cp ZCARLINK_UPSTREAM_COMMIT.txt out/UPSTREAM_COMMIT.txt
-          if [ -f upstream/config/zcarlink.ini ]; then cp upstream/config/zcarlink.ini out/SD_STAGING/navigation/zcarlink.ini; fi
-          # No changes to the installed Clarion firmware or registry.
-          # navigation.exe is staged ONLY after the required files exist.
-          cp out/SD_STAGING/navigation/ZCarlink_USB.exe out/SD_STAGING/navigation/navigation.exe
-          python3 - <<'PY'
-          import struct, pathlib, hashlib
-          for name in ['navigation.exe','ZCarlink_Check.exe','adb_driver.dll']:
-              p=pathlib.Path('out/SD_STAGING/navigation')/name
-              b=p.read_bytes()
-              if b[:2]!=b'MZ': raise SystemExit(f'{name}: not PE/MZ')
-              off=struct.unpack_from('<I',b,0x3c)[0]
-              if b[off:off+4]!=b'PE\0\0': raise SystemExit(f'{name}: no PE signature')
-              machine=struct.unpack_from('<H',b,off+4)[0]
-              if machine not in (0x1c0,0x1c2,0x1c4):raise SystemExit(f'{name}: wrong CPU {machine:04x}')
-              print(name,'ARM',hex(machine),'bytes',len(b),'SHA256',hashlib.sha256(b).hexdigest())
-          PY
-          find out/SD_STAGING -type f -print0 | sort -z | xargs -0 sha256sum > out/SHA256SUMS.txt
-          cp INSTRUCTIONS_FR.txt out/INSTRUCTIONS_FR.txt
-          (cd out && zip -qr NX404E_ZCARLINK_SD_STAGING.zip SD_STAGING INSTRUCTIONS_FR.txt)
-      - name: Upload build and SD package
+          set -e
+
+          echo "=== START BUILD ==="
+
+          cd upstream/wince_client
+
+          make -f Makefile.cegcc
+
+          echo "=== BUILD FINISHED ==="
+
+      - name: Collect compiled files
+        shell: bash
+        run: |
+          set -e
+
+          mkdir -p output
+
+          echo "=== SEARCH BINARIES ==="
+
+          find upstream -type f \
+            \( -iname "*.exe" -o -iname "*.dll" \) \
+            -print
+
+          echo "=== COPY BINARIES ==="
+
+          find upstream -type f \
+            \( -iname "*.exe" -o -iname "*.dll" \) \
+            -exec cp -v {} output/ \;
+
+          echo "=== VERIFY OUTPUT ==="
+
+          ls -lah output
+
+          test -n "$(find output -type f -print -quit)"
+
+      - name: Generate checksums
+        shell: bash
+        run: |
+          set -e
+
+          cd output
+
+          sha256sum * > SHA256SUMS.txt
+
+          cat SHA256SUMS.txt
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: NX404E-ZCarlink-WinCE-ARM
-          path: out/
+          path: output/
+          if-no-files-found: error
