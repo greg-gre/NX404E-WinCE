@@ -17,7 +17,7 @@ jobs:
           set -eu
           mkdir -p out
           arm-mingw32ce-g++ -O2 -Wall -D_WIN32_WCE=0x600 -DUNDER_CE -DUNICODE -D_UNICODE -o out/NX404E_SAFE_DIAG.exe src/nx404e_safe_diag.cpp -lcoredll
-         ls -lh out/NX404E_SAFE_DIAG.exe
+          ls -lh out/NX404E_SAFE_DIAG.exe
           sha256sum out/NX404E_SAFE_DIAG.exe > out/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
