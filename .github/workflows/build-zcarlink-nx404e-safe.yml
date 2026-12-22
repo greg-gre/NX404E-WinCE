@@ -1,49 +1,92 @@
-name: Build ZCarlink NX404E guarded USB (NOT for deployment)
+name: Build ZCarlink NX404E SAFE
+
 on:
   workflow_dispatch:
+
 jobs:
-  build:
+
+  prepare:
     runs-on: ubuntu-latest
-    container:
-      image: paliantech/cegcc:latest
+
     steps:
-      - name: Checkout my patch
+      - name: Checkout NX404E project
         uses: actions/checkout@v5
         with:
           path: project
-          persist-credentials: false
-      - name: Checkout upstream ZCarlink
+
+      - name: Checkout ZCarlink sources
         uses: actions/checkout@v5
         with:
           repository: EVOL-Z/ZCarlink
           ref: main
           path: upstream
-          persist-credentials: false
-      - name: Apply fail-closed patch
-        shell: sh
+
+      - name: Apply NX404E security patch
         run: |
           set -eu
-          python3 project/apply_nx404e_adb_usb_safe.py upstream/wince_client/src/adb_usb.c --output upstream/wince_client/src/adb_usb_NX404E_SAFE.c
-          cp upstream/wince_client/src/adb_usb_NX404E_SAFE.c upstream/wince_client/src/adb_usb.c
-          mkdir -p out
-          cp upstream/wince_client/src/adb_usb_NX404E_SAFE.c.patch out/adb_usb_NX404E_SAFE.patch
-      - name: Compile guarded client
-        shell: sh
-        run: |
-          set -eu
-          cd upstream/wince_client
-          sed -i 's/-mwindows//g' Makefile.cegcc
-          make -f Makefile.cegcc all
-          cd ../..
-          for f in upstream/wince_client/build/ZCarlink_Check.exe upstream/wince_client/build/ZCarlink_USB.exe upstream/wince_client/build/ZCarlink_WiFi.exe upstream/wince_client/build/adb_driver.dll; do
-            if [ -f "$f" ]; then cp "$f" out/; fi
-          done
-          cd out
-          sha256sum *.exe *.dll > SHA256SUMS.txt
-          printf '%s\n' 'DO NOT DEPLOY: ADB handshake and driver registration are deliberately disabled; full audit incomplete.' > WARNING.txt
-      - name: Upload for offline review only
+
+          python3 project/apply_nx404e_adb_usb_safe.py \
+            upstream/wince_client/src/adb_usb.c \
+            --output upstream/wince_client/src/adb_usb_NX404E_SAFE.c
+
+          cp upstream/wince_client/src/adb_usb_NX404E_SAFE.c \
+             upstream/wince_client/src/adb_usb.c
+
+          sed -i 's/-mwindows//g' \
+            upstream/wince_client/Makefile.cegcc
+
+      - name: Upload patched sources
         uses: actions/upload-artifact@v6
         with:
-          name: NX404E-GUARDED-BUILD-NOT-FOR-CAR
+          name: NX404E-PATCHED-SOURCES
+          path: upstream/wince_client/
+
+  build:
+    needs: prepare
+    runs-on: ubuntu-latest
+
+    container:
+      image: paliantech/cegcc:latest
+
+    steps:
+      - name: Download patched sources
+        uses: actions/download-artifact@v7
+        with:
+          name: NX404E-PATCHED-SOURCES
+          path: wince_client
+
+      - name: Compile WinCE ARM
+        shell: sh
+        run: |
+          set -eu
+
+          cd wince_client
+
+          make -f Makefile.cegcc all
+
+          mkdir -p ../out
+
+          for f in \
+            build/ZCarlink_Check.exe \
+            build/ZCarlink_USB.exe \
+            build/ZCarlink_WiFi.exe \
+            build/adb_driver.dll
+          do
+            if [ -f "$f" ]; then
+              cp "$f" ../out/
+            fi
+          done
+
+          cd ../out
+
+          sha256sum *.exe *.dll > SHA256SUMS.txt
+
+          echo "NX404E SAFE - NON VALIDE POUR INSTALLATION" \
+            > WARNING.txt
+
+      - name: Upload compiled binaries
+        uses: actions/upload-artifact@v6
+        with:
+          name: NX404E-SAFE-BUILD-NOT-FOR-CAR
           path: out/
           if-no-files-found: error
