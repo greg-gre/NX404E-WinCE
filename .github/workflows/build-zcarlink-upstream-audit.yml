@@ -1,42 +1,78 @@
 name: Build upstream ZCarlink for offline audit
+
 on:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     container:
       image: paliantech/cegcc:latest
+
     steps:
-      - name: Checkout pinned upstream source
+      - name: Checkout upstream ZCarlink
         uses: actions/checkout@v5
         with:
           repository: EVOL-Z/ZCarlink
           ref: main
           path: upstream
           persist-credentials: false
-      - name: Record source revision and inspect tools
+
+      - name: Prepare build environment
         shell: sh
         run: |
           set -eu
+
           mkdir -p out
-          echo "${GITHUB_SHA}" > out/WORKFLOW_COMMIT.txt
-          arm-mingw32ce-gcc --version > out/TOOLCHAIN.txt
-          cp upstream/wince_client/Makefile.cegcc out/Makefile.cegcc.txt
-      - name: Compile original WinCE sources (no installation)
+
+          echo "=== CeGCC ==="
+          arm-mingw32ce-gcc --version
+
+          echo "=== Source files ==="
+          ls -la upstream/wince_client
+
+          echo "=== Save original Makefile ==="
+          cp upstream/wince_client/Makefile.cegcc out/Makefile.cegcc.original
+
+      - name: Compile ZCarlink WinCE ARM
         shell: sh
         run: |
           set -eu
+
           cd upstream/wince_client
+
+          echo "=== Fix unsupported compiler option ==="
+          sed -i 's/-mwindows//g' Makefile.cegcc
+
+          echo "=== Build ==="
           make -f Makefile.cegcc all
-          for f in build/ZCarlink_Check.exe build/ZCarlink_USB.exe build/ZCarlink_WiFi.exe build/adb_driver.dll; do
+
+          echo "=== Collect binaries ==="
+          mkdir -p ../../out
+
+          for f in \
+            build/ZCarlink_Check.exe \
+            build/ZCarlink_USB.exe \
+            build/ZCarlink_WiFi.exe \
+            build/adb_driver.dll
+          do
             if [ -f "$f" ]; then
               cp "$f" ../../out/
             fi
           done
+
+          echo "=== Generate SHA256 ==="
           cd ../../out
+
           sha256sum *.exe *.dll > SHA256SUMS.txt
-      - name: Upload build for offline review
+
+          echo "=== Build completed ==="
+          ls -lh
+
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v6
         with:
           name: ZCarlink-UPSTREAM-UNMODIFIED-DO-NOT-DEPLOY
           path: out/
+          if-no-files-found: error
