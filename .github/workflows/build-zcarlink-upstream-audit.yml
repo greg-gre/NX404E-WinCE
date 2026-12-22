@@ -19,7 +19,7 @@ jobs:
         run: |
           set -eu
           mkdir -p out
-          git -C upstream rev-parse HEAD > out/UPSTREAM_COMMIT.txt
+          echo "${GITHUB_SHA}" > out/WORKFLOW_COMMIT.txt
           arm-mingw32ce-gcc --version > out/TOOLCHAIN.txt
           cp upstream/wince_client/Makefile.cegcc out/Makefile.cegcc.txt
       - name: Compile original WinCE sources (no installation)
