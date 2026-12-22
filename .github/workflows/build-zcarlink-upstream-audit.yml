@@ -1,0 +1,42 @@
+name: Build upstream ZCarlink for offline audit
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: paliantech/cegcc:latest
+    steps:
+      - name: Checkout pinned upstream source
+        uses: actions/checkout@v5
+        with:
+          repository: EVOL-Z/ZCarlink
+          ref: main
+          path: upstream
+          persist-credentials: false
+      - name: Record source revision and inspect tools
+        shell: sh
+        run: |
+          set -eu
+          mkdir -p out
+          git -C upstream rev-parse HEAD > out/UPSTREAM_COMMIT.txt
+          arm-mingw32ce-gcc --version > out/TOOLCHAIN.txt
+          cp upstream/wince_client/Makefile.cegcc out/Makefile.cegcc.txt
+      - name: Compile original WinCE sources (no installation)
+        shell: sh
+        run: |
+          set -eu
+          cd upstream/wince_client
+          make -f Makefile.cegcc all
+          for f in build/ZCarlink_Check.exe build/ZCarlink_USB.exe build/ZCarlink_WiFi.exe build/adb_driver.dll; do
+            if [ -f "$f" ]; then
+              cp "$f" ../../out/
+            fi
+          done
+          cd ../../out
+          sha256sum *.exe *.dll > SHA256SUMS.txt
+      - name: Upload build for offline review
+        uses: actions/upload-artifact@v6
+        with:
+          name: ZCarlink-UPSTREAM-UNMODIFIED-DO-NOT-DEPLOY
+          path: out/
